@@ -1,6 +1,8 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.Mvc;
 using SupportChat.API.Contracts;
+using SupportChat.API.Hubs;
 using SupportChat.API.Services;
 using SupportChat.Domain.Entities;
 using SupportChat.Domain.Enums;
@@ -12,10 +14,14 @@ namespace SupportChat.API.Controllers;
 public sealed class ConversationsController : ControllerBase
 {
     private readonly IConversationService _conversationService;
+    private readonly IHubContext<ChatHub> _chatHubContext;
 
-    public ConversationsController(IConversationService conversationService)
+    public ConversationsController(
+        IConversationService conversationService,
+        IHubContext<ChatHub> chatHubContext)
     {
         _conversationService = conversationService;
+        _chatHubContext = chatHubContext;
     }
 
     [HttpPost]
@@ -142,9 +148,17 @@ public sealed class ConversationsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var conversation = await _conversationService.CloseAsync(id, cancellationToken);
-        return conversation is null
-            ? NotFound()
-            : Ok(ToSummaryResponse(conversation));
+        if (conversation is null)
+        {
+            return NotFound();
+        }
+
+        var response = ToSummaryResponse(conversation);
+        await _chatHubContext.Clients.Group(id.ToString()).SendAsync(
+            "ConversationClosed",
+            response,
+            cancellationToken);
+        return Ok(response);
     }
 
     private static ConversationSummaryResponse ToSummaryResponse(Conversation conversation)
